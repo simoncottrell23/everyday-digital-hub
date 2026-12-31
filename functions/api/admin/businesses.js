@@ -5,7 +5,6 @@ import {
 
 export async function onRequestGet(context) {
 
-  // Verify administrator access.
   const auth = await requirePlatformAdmin(context);
 
   if (auth.error) {
@@ -14,15 +13,16 @@ export async function onRequestGet(context) {
 
   try {
 
-    // Retrieve registered businesses.
     const { results } = await context.env.DB
       .prepare(`
         SELECT
           id,
           business_name,
-          status
+          contact_email,
+          phone,
+          status,
+          created_at
         FROM businesses
-        WHERE status IN ('active', 'demo')
         ORDER BY business_name ASC
         LIMIT 100
       `)
