@@ -121,7 +121,134 @@ export async function requirePlatformAdmin(context) {
   const token = context.request.headers.get(
     "Cf-Access-Jwt-Assertion"
   );
+export async function requireBusinessUser(context) {
 
+  // Retrieve Cloudflare Access token.
+  const token = context.request.headers.get(
+    "Cf-Access-Jwt-Assertion"
+  );
+
+  if (!token) {
+    return {
+      error: json({
+        success: false,
+        message: "Authentication required"
+      }, 401)
+    };
+  }
+
+  let identity;
+
+  // Verify the token using our existing function.
+  try {
+    identity = await verifyAccessToken(token);
+  } catch (error) {
+    console.error(
+      "Customer authentication failed:",
+      error.message
+    );
+
+    return {
+      error: json({
+        success: false,
+        message: "Invalid authentication"
+      }, 401)
+    };
+  }
+
+  try {
+
+    // Retrieve the user and their assigned business.
+    const account = await context.env.DB.prepare(`
+      SELECT
+        u.id,
+        u.full_name,
+        u.email,
+        u.business_id,
+        u.role,
+        u.status AS user_status,
+        b.business_name,
+        b.status AS business_status
+      FROM users u
+      INNER JOIN businesses b
+        ON b.id = u.business_id
+      WHERE LOWER(TRIM(u.email)) = ?
+    `)
+      .bind(identity.email.trim().toLowerCase())
+      .first();
+
+    // Confirm the user exists.
+    if (!account) {
+      return {
+        error: json({
+          success: false,
+          message: "Customer account not found"
+        }, 403)
+      };
+    }
+
+    // Check individual account status.
+    if (account.user_status !== "active") {
+      return {
+        error: json({
+          success: false,
+          message: "Customer account is not active"
+        }, 403)
+      };
+    }
+
+    // Check business status.
+    if (account.business_status !== "active") {
+      return {
+        error: json({
+          success: false,
+          message: "Business account is not active"
+        }, 403)
+      };
+    }
+
+    // Only allow recognised customer roles.
+    const allowedRoles = [
+      "business_admin",
+      "staff"
+    ];
+
+    if (!allowedRoles.includes(account.role)) {
+      return {
+        error: json({
+          success: false,
+          message: "Customer access not permitted"
+        }, 403)
+      };
+    }
+
+    return {
+      user: {
+        id: account.id,
+        name: account.full_name,
+        email: account.email,
+        business_id: account.business_id,
+        business_name: account.business_name,
+        role: account.role
+      },
+      identity
+    };
+
+  } catch (error) {
+
+    console.error(
+      "Customer authorisation failed:",
+      error
+    );
+
+    return {
+      error: json({
+        success: false,
+        message: "Unable to verify customer access"
+      }, 500)
+    };
+  }
+}
   if (!token) {
     return {
       error: json({
