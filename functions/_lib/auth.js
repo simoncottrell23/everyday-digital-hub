@@ -1,3 +1,8 @@
+// ==========================================
+// EVERYDAY DIGITAL HUB
+// SHARED AUTHENTICATION & AUTHORISATION
+// ==========================================
+
 const TEAM_DOMAIN =
   "morning-salad-86d7.cloudflareaccess.com";
 
@@ -331,6 +336,90 @@ export async function requireBusinessUser(context) {
       error: json({
         success: false,
         message: "Unable to verify customer access"
+      }, 500)
+    };
+  }
+}
+
+// ==========================================
+// PRODUCT SUBSCRIPTION AUTHORISATION
+// ==========================================
+
+export async function requireProductAccess(
+  context,
+  productName
+) {
+
+  // First verify the customer and business.
+  const auth = await requireBusinessUser(context);
+
+  if (auth.error) {
+    return auth;
+  }
+
+  // Validate the requested product name.
+  if (
+    typeof productName !== "string" ||
+    !productName.trim()
+  ) {
+    return {
+      error: json({
+        success: false,
+        message: "Invalid product"
+      }, 400)
+    };
+  }
+
+  try {
+
+    // Check whether the business has an
+    // active subscription to this product.
+    const subscription = await context.env.DB.prepare(`
+      SELECT
+        s.id,
+        s.status,
+        p.product_name
+      FROM subscriptions s
+      INNER JOIN products p
+        ON p.id = s.product_id
+      WHERE s.business_id = ?
+        AND p.product_name = ?
+        AND s.status = 'active'
+        AND p.status = 'available'
+      LIMIT 1
+    `)
+      .bind(
+        auth.user.business_id,
+        productName.trim()
+      )
+      .first();
+
+    if (!subscription) {
+      return {
+        error: json({
+          success: false,
+          message: "Product subscription required"
+        }, 403)
+      };
+    }
+
+    return {
+      user: auth.user,
+      identity: auth.identity,
+      subscription
+    };
+
+  } catch (error) {
+
+    console.error(
+      "Product authorisation failed:",
+      error
+    );
+
+    return {
+      error: json({
+        success: false,
+        message: "Unable to verify product access"
       }, 500)
     };
   }
